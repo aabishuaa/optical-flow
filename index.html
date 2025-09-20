@@ -1,0 +1,257 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Optical Flow</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 20px;
+            background-color: #000000;
+            color: #FFFFFF;
+            font-family: 'Courier New', monospace;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+
+        .title {
+            font-size: 24px;
+            font-weight: bold;
+            margin-bottom: 20px;
+            text-align: center;
+        }
+
+        .canvas-container {
+            border: 2px solid #FFFFFF;
+            margin-bottom: 20px;
+        }
+
+        .controls {
+            display: flex;
+            gap: 10px;
+        }
+
+        button {
+            background-color: #FFFFFF;
+            color: #000000;
+            border: none;
+            padding: 10px 20px;
+            font-family: 'Courier New', monospace;
+            font-size: 16px;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        button:hover {
+            background-color: #CCCCCC;
+        }
+
+        button:disabled {
+            background-color: #666666;
+            color: #AAAAAA;
+            cursor: not-allowed;
+        }
+    </style>
+</head>
+
+<body>
+    <div class="title">OPTICAL FLOW</div>
+    <div class="canvas-container">
+        <canvas id="opticalCanvas" width="600" height="600"></canvas>
+    </div>
+    <div class="controls">
+        <button id="playBtn">PLAY</button>
+        <button id="pauseBtn" disabled>PAUSE</button>
+    </div>
+
+    <script>
+        class OpticalFlow {
+            constructor(canvas) {
+                this.canvas = canvas;
+                this.ctx = canvas.getContext('2d');
+                this.gridSize = 30;
+                this.pixelSize = 20;
+                this.isPlaying = false;
+                this.animationId = null;
+                this.frameCount = 0;
+                this.phase = 'highlighting'; // 'highlighting' or 'flowing'
+
+                // Create grid of pixels with random highlighting order
+                this.pixels = [];
+                this.highlightOrder = [];
+
+                for (let i = 0; i < this.gridSize; i++) {
+                    this.pixels[i] = [];
+                    for (let j = 0; j < this.gridSize; j++) {
+                        this.pixels[i][j] = {
+                            x: i,
+                            y: j,
+                            highlighted: false,
+                            offsetX: 0,
+                            offsetY: 0,
+                            baseColor: '#FFFFFF'
+                        };
+                        this.highlightOrder.push({ x: i, y: j });
+                    }
+                }
+
+                // Shuffle highlighting order
+                this.shuffleArray(this.highlightOrder);
+                this.currentHighlightIndex = 0;
+
+                this.init();
+            }
+
+            shuffleArray(array) {
+                for (let i = array.length - 1; i > 0; i--) {
+                    const j = Math.floor(Math.random() * (i + 1));
+                    [array[i], array[j]] = [array[j], array[i]];
+                }
+            }
+
+            init() {
+                this.drawGrid();
+            }
+
+            drawGrid() {
+                this.ctx.fillStyle = '#000000';
+                this.ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+                // Draw highlighted pixels (no grid lines)
+                for (let i = 0; i < this.gridSize; i++) {
+                    for (let j = 0; j < this.gridSize; j++) {
+                        const pixel = this.pixels[i][j];
+                        if (pixel.highlighted) {
+                            // Calculate jiggled position
+                            const drawX = (pixel.x + pixel.offsetX) * this.pixelSize;
+                            const drawY = (pixel.y + pixel.offsetY) * this.pixelSize;
+
+                            this.ctx.fillStyle = '#FFFFFF';
+                            this.ctx.fillRect(drawX, drawY, this.pixelSize, this.pixelSize);
+                        }
+                    }
+                }
+            }
+
+            updateHighlighting() {
+                if (this.phase === 'highlighting' && this.currentHighlightIndex < this.highlightOrder.length) {
+                    // Highlight pixels progressively (3-5 per frame for faster highlighting)
+                    const pixelsPerFrame = Math.min(4, this.highlightOrder.length - this.currentHighlightIndex);
+
+                    for (let i = 0; i < pixelsPerFrame; i++) {
+                        if (this.currentHighlightIndex < this.highlightOrder.length) {
+                            const pos = this.highlightOrder[this.currentHighlightIndex];
+                            this.pixels[pos.x][pos.y].highlighted = true;
+                            this.currentHighlightIndex++;
+                        }
+                    }
+
+                    // Switch to flowing phase when all pixels are highlighted
+                    if (this.currentHighlightIndex >= this.highlightOrder.length) {
+                        this.phase = 'flowing';
+                        this.frameCount = 0; // Reset for smooth transition
+                    }
+                }
+            }
+
+            updateFlow() {
+                if (this.phase === 'flowing') {
+                    const time = this.frameCount * 0.08;
+
+                    for (let i = 0; i < this.gridSize; i++) {
+                        for (let j = 0; j < this.gridSize; j++) {
+                            const pixel = this.pixels[i][j];
+                            if (pixel.highlighted) {
+                                // Each tile jiggles individually with slight wave propagation
+                                const wavePhaseX = i * 0.4 + j * 0.2;
+                                const wavePhaseY = i * 0.3 + j * 0.5;
+
+                                pixel.offsetX = Math.sin(time * 3 + wavePhaseX) * 0.3 +
+                                    Math.sin(time * 5 + wavePhaseX * 1.5) * 0.2;
+                                pixel.offsetY = Math.cos(time * 2.8 + wavePhaseY) * 0.3 +
+                                    Math.cos(time * 4.2 + wavePhaseY * 1.2) * 0.2;
+                            }
+                        }
+                    }
+                }
+            }
+
+            animate() {
+                if (!this.isPlaying) return;
+
+                this.updateHighlighting();
+                this.updateFlow();
+                this.drawGrid();
+                this.frameCount++;
+
+                this.animationId = requestAnimationFrame(() => this.animate());
+            }
+
+            play() {
+                if (this.isPlaying) return;
+                this.isPlaying = true;
+                this.animate();
+            }
+
+            pause() {
+                this.isPlaying = false;
+                if (this.animationId) {
+                    cancelAnimationFrame(this.animationId);
+                    this.animationId = null;
+                }
+            }
+
+            reset() {
+                // Reset all pixels
+                for (let i = 0; i < this.gridSize; i++) {
+                    for (let j = 0; j < this.gridSize; j++) {
+                        this.pixels[i][j].highlighted = false;
+                        this.pixels[i][j].offsetX = 0;
+                        this.pixels[i][j].offsetY = 0;
+                    }
+                }
+
+                // Reset animation state
+                this.phase = 'highlighting';
+                this.currentHighlightIndex = 0;
+                this.frameCount = 0;
+
+                // Reshuffle for variety
+                this.shuffleArray(this.highlightOrder);
+
+                this.drawGrid();
+            }
+        }
+
+        // Initialize the animation
+        const canvas = document.getElementById('opticalCanvas');
+        const flow = new OpticalFlow(canvas);
+
+        // Control buttons
+        const playBtn = document.getElementById('playBtn');
+        const pauseBtn = document.getElementById('pauseBtn');
+
+        playBtn.addEventListener('click', () => {
+            // Reset animation when starting fresh
+            if (!flow.isPlaying) {
+                flow.reset();
+            }
+            flow.play();
+            playBtn.disabled = true;
+            pauseBtn.disabled = false;
+        });
+
+        pauseBtn.addEventListener('click', () => {
+            flow.pause();
+            playBtn.disabled = false;
+            pauseBtn.disabled = true;
+        });
+    </script>
+</body>
+
+</html>
